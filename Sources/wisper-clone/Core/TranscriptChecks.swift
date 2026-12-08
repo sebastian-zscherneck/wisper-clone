@@ -18,14 +18,21 @@ enum TranscriptChecks {
     }
 
     /// Light and medium cleanup must keep the speaker's words. Returns false when the
-    /// cleaned text introduces too many words that were never spoken or drops too much.
+    /// cleaned text introduces too many words that were never spoken, drops too much or
+    /// comes back longer than what was said.
     static func cleanupKeptTheWords(raw: String, cleaned: String, level: CleanupLevel) -> Bool {
         guard level == .light || level == .medium else { return true }
 
         let rawWords = words(raw)
         let cleanedWords = words(cleaned)
         guard !cleanedWords.isEmpty else { return false }
-        guard Double(cleanedWords.count) >= Double(rawWords.count) * 0.7 else { return false }
+        // Light only removes fillers and repeated words. The on-device model sometimes
+        // stops early on long dictations and returned the first 70% as if it were all.
+        let minimumKept = level == .light ? 0.85 : 0.7
+        guard Double(cleanedWords.count) >= Double(rawWords.count) * minimumKept else { return false }
+        // It also echoes the text a second time ("Output: ..."). Every word of such an
+        // answer was spoken, so only the length gives it away.
+        guard cleanedWords.count <= rawWords.count + max(2, rawWords.count / 10) else { return false }
 
         // Light only tidies, so almost no word may be new: one per 25 words covers
         // things like "zehn" becoming "10". Medium may fix grammar, so it gets more room.

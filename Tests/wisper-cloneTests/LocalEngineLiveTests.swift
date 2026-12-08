@@ -8,6 +8,11 @@ import Testing
 ///     WISPER_LIVE_AUDIO=/path/to/speech.m4a Scripts/run-tests.sh
 private let liveAudioPath = ProcessInfo.processInfo.environment["WISPER_LIVE_AUDIO"]
 
+/// The boosting check speaks its own German test sentences with the system voice "Anna":
+///
+///     WISPER_LIVE_BOOST_CHECK=1 Scripts/run-tests.sh
+private let liveBoostCheck = ProcessInfo.processInfo.environment["WISPER_LIVE_BOOST_CHECK"] != nil
+
 /// Serialized: the models share the Neural Engine, so parallel runs distort the timings.
 @Suite(.serialized)
 struct LocalEngineLiveTests {
@@ -72,5 +77,47 @@ struct LocalEngineLiveTests {
                 #expect(!tidied.isEmpty)
             }
         }
+    }
+
+    /// Dictionary boosting once turned "gestrichen werden" into "gestrichen Bitwarden" and
+    /// "die Secrets" into "ClientSecret". Ordinary words must survive, and a real mishearing
+    /// of a term ("bitwarten") must still be corrected.
+    @Test(.enabled(if: liveBoostCheck))
+    func liveLocalEngine_boostingLeavesOrdinaryWordsAlone() async throws {
+        let dictionary = ["Claude", "Bitwarden", "ClientSecret", "Launch", "Flow Bar", "Wispr Flow", "Handoff"]
+        let transcriber = LocalTranscriptionClient()
+        await transcriber.configure(model: .parakeetUltra, vocabulary: dictionary)
+        try await transcriber.prepare()
+
+        let ordinary = try speak("""
+            Ich glaube, das muss besser ausgearbeitet werden. Der letzte Teil kann einfach gestrichen werden. \
+            Wir würden die Location gerne nehmen. Guck auch, ob das für die Secrets passt.
+            """)
+        defer { try? FileManager.default.removeItem(at: ordinary) }
+        let ordinaryText = try await transcriber.transcribe(fileURL: ordinary, apiKey: "", model: "", prompt: nil, language: nil)
+        print("LIVE boost check, ordinary words: \(ordinaryText)")
+        for term in dictionary {
+            #expect(!ordinaryText.contains(term), "\(term) replaced an ordinary word")
+        }
+
+        // Without boosting the speech model writes "bitwarten" here.
+        let named = try speak("Ich nutze Bitwarden für die Secrets.")
+        defer { try? FileManager.default.removeItem(at: named) }
+        let namedText = try await transcriber.transcribe(fileURL: named, apiKey: "", model: "", prompt: nil, language: nil)
+        print("LIVE boost check, dictionary term: \(namedText)")
+        #expect(namedText.contains("Bitwarden"))
+    }
+
+    /// Synthesizes German speech into a temporary audio file.
+    private func speak(_ text: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wisper-live-\(UUID().uuidString).aiff")
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-v", "Anna", "-o", url.path, text]
+        try say.run()
+        say.waitUntilExit()
+        try #require(say.terminationStatus == 0, "the system voice Anna is not installed")
+        return url
     }
 }

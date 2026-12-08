@@ -22,6 +22,22 @@ private let terms = ["Flow Bar", "Wispr Flow", "Claude in Chrome", "Claude", "St
     #expect(DictionaryCorrector.apply(text, terms: terms) == text)
 }
 
+@Test func dictionaryCorrector_keepsWordsAfterATermThatIsAlreadyCorrect() {
+    let terms = terms + ["Claude Code"]
+    // "Claude" is right already, so only what follows could be a mishearing of the rest.
+    for text in [
+        "Ich nutze Claude und die Cloud kostet Geld.",
+        "Nimm dafür Claude oder Gemini.",
+        "Das war mit Claude in Rom.",
+    ] {
+        #expect(DictionaryCorrector.apply(text, terms: terms) == text)
+    }
+    #expect(DictionaryCorrector.apply("Das läuft über Cloud Code auf dem VPS.", terms: terms)
+        == "Das läuft über Claude Code auf dem VPS.")
+    #expect(DictionaryCorrector.apply("Öffne Claude Kode und dann Claude and Chrome.", terms: terms)
+        == "Öffne Claude Code und dann Claude in Chrome.")
+}
+
 @Test func dictionaryCorrector_keepsPunctuationAndLineBreaks() {
     #expect(DictionaryCorrector.apply("Meinst du (Flobar)?\nJa, Flobar.", terms: terms) == "Meinst du (Flow Bar)?\nJa, Flow Bar.")
 }
@@ -61,4 +77,24 @@ private let terms = ["Flow Bar", "Wispr Flow", "Claude in Chrome", "Claude", "St
     #expect(!TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: reworded, level: .light))
     #expect(TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: reworded, level: .medium))
     #expect(TranscriptChecks.cleanupKeptTheWords(raw: "Das Meeting ist um zehn Uhr", cleaned: "Das Meeting ist um 10 Uhr.", level: .light))
+}
+
+@Test func transcriptChecks_rejectsLightCleanupThatDropsTheEnd() {
+    let sentences = (1...8).map { "Satz \($0) hat genau sechs Wörter." }
+    let raw = sentences.joined(separator: " ")
+    let truncated = sentences.prefix(6).joined(separator: " ")
+    let withoutFiller = raw.replacingOccurrences(of: "Satz 3 hat", with: "Satz 3, ähm, hat")
+
+    #expect(!TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: truncated, level: .light))
+    #expect(TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: truncated, level: .medium))
+    #expect(TranscriptChecks.cleanupKeptTheWords(raw: withoutFiller, cleaned: raw, level: .light))
+}
+
+@Test func transcriptChecks_rejectsCleanupThatRepeatsTheText() {
+    let raw = "Gegebenenfalls challenge auch den Output, den du selbst vorher geschrieben hast."
+    let echoed = raw + "\n\nOutput:\n" + raw
+
+    #expect(!TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: echoed, level: .light))
+    #expect(!TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: echoed, level: .medium))
+    #expect(TranscriptChecks.cleanupKeptTheWords(raw: raw, cleaned: raw + " Punkt.", level: .light))
 }

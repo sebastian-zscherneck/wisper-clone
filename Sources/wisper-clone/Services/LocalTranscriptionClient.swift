@@ -27,6 +27,13 @@ actor LocalTranscriptionClient: TranscriptionServicing, LocalModelPreparing {
         let rescorer: VocabularyRescorer
     }
 
+    /// A dictionary term only replaces a word it is a close spelling of: at most a quarter
+    /// of the letters may differ. FluidAudio's own floor (0.55) relies on the CTC model to
+    /// reject the rest, but that model is English-only and scores German words badly, so
+    /// "werden" became "Bitwarden" (0.56) and "glaube" became "Claude" (0.67). Real
+    /// mishearings such as "bitwarten" (0.89) or "Flobar" (0.75) stay above this value.
+    private static let minimumBoostSimilarity: Float = 0.75
+
     private let logger = Logger(subsystem: "com.wisper-clone", category: "LocalTranscriptionClient")
     private let audioConverter = AudioConverter()
 
@@ -152,7 +159,7 @@ actor LocalTranscriptionClient: TranscriptionServicing, LocalModelPreparing {
                 frameDuration: spotted.frameDuration,
                 cbw: tuning.cbw,
                 marginSeconds: ContextBiasingConstants.defaultMarginSeconds,
-                minSimilarity: tuning.minSimilarity
+                minSimilarity: max(tuning.minSimilarity, Self.minimumBoostSimilarity)
             )
             return output.wasModified ? output.text : result.text
         } catch {

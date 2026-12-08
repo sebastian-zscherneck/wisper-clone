@@ -81,9 +81,22 @@ enum DictionaryCorrector {
         if candidate == key { return 0 }
         // Another dictionary term spelled correctly is never a misspelling of this one.
         guard !knownKeys.contains(candidate) else { return nil }
-        let longest = max(candidate.count, key.count)
+        // Both begin with another term spelled correctly ("Claude oder" against "Claude
+        // Code"): the speech model got that part right, so only the rest can be the
+        // mishearing and the rest alone must be close. Judged as a whole, the correct
+        // part hid how little "oder" has to do with "Code".
+        if let shared = knownKeys
+            .filter({ $0.count < key.count && $0.count < candidate.count && key.starts(with: $0) && candidate.starts(with: $0) })
+            .max(by: { $0.count < $1.count }) {
+            return distanceWithinTolerance(Array(candidate.dropFirst(shared.count)), Array(key.dropFirst(shared.count)))
+        }
+        return distanceWithinTolerance(candidate, key)
+    }
+
+    private static func distanceWithinTolerance(_ lhs: [Character], _ rhs: [Character]) -> Int? {
+        let longest = max(lhs.count, rhs.count)
         let allowed = longest < 8 ? 1 : longest < 12 ? 2 : longest / 3
-        let distance = editDistance(candidate, key, limit: allowed)
+        let distance = editDistance(lhs, rhs, limit: allowed)
         return distance <= allowed ? distance : nil
     }
 
